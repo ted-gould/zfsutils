@@ -4,7 +4,7 @@ summary: ZFS Userspace Utilities for Ubuntu Core
 description: |
   Userspace utilities for ZFS filesystem management on Ubuntu Core systems.
   Includes commands for importing, mounting, and managing ZFS pools and filesystems.
-  Built from the Ubuntu zfsutils package in Ubuntu 24.04.
+  Built from the Ubuntu zfsutils package in Ubuntu 26.04.
   .
   This package provides the standard tools, which work well, except for when
   mounting filesystems. When mounting filesystems they will get mounted in the
@@ -12,7 +12,7 @@ description: |
   can use them in an "unconfined" manner. If you add `/snap/zfsutils/current` to
   the path of your root user. You can then call the tools unconfined.
 
-base: core24
+base: core26
 confinement: strict
 grade: stable
 
@@ -21,31 +21,23 @@ parts:
     plugin: nil
     stage-packages:
       - zfsutils-linux
-      - libzfs4linux
+      - libzfs7linux
+      - libzpool7linux
       - libnvpair3linux
       - libuutil3linux
       - bash-completion
     override-build: |
-      snapcraftctl build
-      # Extract version from the control file of the staged package
-      if [ -f $SNAPCRAFT_PART_INSTALL/usr/share/doc/zfsutils-linux/changelog.Debian.gz ]; then
-        ZFS_VERSION=$(zcat $SNAPCRAFT_PART_INSTALL/usr/share/doc/zfsutils-linux/changelog.Debian.gz | head -1 | sed 's/.*(\(.*\)).*/\1/')
-        snapcraftctl set-version "$ZFS_VERSION"
-      elif [ -d $SNAPCRAFT_STAGE/usr/share/doc/zfsutils-linux ]; then
-        ZFS_VERSION=$(cat $SNAPCRAFT_STAGE/usr/share/doc/zfsutils-linux/copyright | grep -i "version" | head -1 | sed 's/.*[vV]ersion \(.*\)/\1/' | tr -d ' ')
-        if [ -n "$ZFS_VERSION" ]; then
-          snapcraftctl set-version "$ZFS_VERSION"
-        else
-          # Fallback if version can't be found
-          snapcraftctl set-version "0.$(date +%Y%m%d)"
-        fi
-      else
-        # Fallback if we can't find the version
-        snapcraftctl set-version "0.$(date +%Y%m%d)"
+      craftctl default
+      # Extract version from the changelog of the staged package
+      CHANGELOG=$CRAFT_PART_INSTALL/usr/share/doc/zfsutils-linux/changelog.Debian.gz
+      if [ -f "$CHANGELOG" ]; then
+        ZFS_VERSION=$(zcat "$CHANGELOG" | head -1 | sed 's/.*(\(.*\)).*/\1/')
       fi
+      # Fallback if we can't find the version
+      craftctl set version="${ZFS_VERSION:-0.$(date +%Y%m%d)}"
       # Make directories for ZFS cache and configuration
-      mkdir -p $SNAPCRAFT_PART_INSTALL/etc/zfs
-      mkdir -p $SNAPCRAFT_PART_INSTALL/var/lib/zfs
+      mkdir -p $CRAFT_PART_INSTALL/etc/zfs
+      mkdir -p $CRAFT_PART_INSTALL/var/lib/zfs
   helpers:
     plugin: dump
     source: snap/local/scripts
