@@ -1,0 +1,23 @@
+name: Build snap
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build snap
+        id: build
+        uses: snapcore/action-build@v1
+        with:
+          snapcraft-channel: latest/stable
+
+      - name: Check snap
+        run: |
+          sudo apt-get install -y squashfs-tools
+          unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -E 'sbin/(zfs|zpool|mount.zfs)$'
+
