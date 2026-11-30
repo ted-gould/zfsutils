@@ -12,4 +12,12 @@ esac
 export LD_LIBRARY_PATH=$SNAP/usr/lib/$TRIPLET:$SNAP/lib/$TRIPLET${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export PATH=$SNAP/usr/sbin:$SNAP/usr/bin:$SNAP/sbin:$SNAP/bin:$PATH
 
-exec "$SNAP/sbin/zpool" "$@"
+# Where the package installs the binary depends on the Ubuntu release: newer
+# ones merge sbin into bin, so look in each rather than hardcoding one.
+for dir in usr/sbin usr/bin sbin bin; do
+  if [ -x "$SNAP/$dir/zpool" ]; then
+    exec "$SNAP/$dir/zpool" "$@"
+  fi
+done
+echo "zpool: not found in $SNAP" >&2
+exit 127
