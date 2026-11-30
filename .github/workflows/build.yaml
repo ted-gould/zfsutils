@@ -19,5 +19,10 @@ jobs:
       - name: Check snap
         run: |
           sudo apt-get install -y squashfs-tools
-          unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -E 'sbin/(zfs|zpool|mount.zfs)$'
+          unsquashfs -l "${{ steps.build.outputs.snap }}" > contents.txt
+          grep -E 'sbin/(zfs|zpool|mount.zfs)$' contents.txt
+          grep -E '/bin/host-run$' contents.txt
+          grep -E '/host-mount$' contents.txt
+          grep -E '/etc/init.d/zfs-(import|load-key|mount|share)$' contents.txt | wc -l | grep -qx 4
+          unsquashfs -cat "${{ steps.build.outputs.snap }}" etc/zfs/zfs-functions | grep -qxF 'ZFS="${SNAP:?}/zfs"'
 

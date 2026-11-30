@@ -1,0 +1,37 @@
+#!/bin/bash
+# Make the packaged OpenZFS init scripts runnable on the host from inside the
+# snap. They hardcode the paths of zfs-functions and the zfs/zpool binaries,
+# which don't exist on an Ubuntu Core host, so point those at $SNAP (expanded
+# when the scripts run). Nothing else is changed, so the logic stays as the
+# package maintainers wrote it.
+#
+# Fails the build if an expected line is missing, so an upstream change is
+# noticed instead of silently running unpatched scripts.
+#
+# Usage: patch-init-scripts <part install dir>
+set -euo pipefail
+
+root="$1"
+
+replace() {
+  local file="$1" from="$2" to="$3"
+  if ! grep -qxF -- "$from" "$file"; then
+    echo "patch-init-scripts: expected line not found in $file: $from" >&2
+    exit 1
+  fi
+  # Use awk for an exact whole-line match without regex escaping.
+  awk -v from="$from" -v to="$to" '$0 == from { $0 = to } { print }' \
+    "$file" > "$file.new"
+  chmod --reference="$file" "$file.new"
+  mv "$file.new" "$file"
+}
+
+for script in zfs-import zfs-load-key zfs-mount zfs-share; do
+  replace "$root/etc/init.d/$script" \
+    '. /etc/zfs/zfs-functions' \
+    '. "${SNAP:?}/etc/zfs/zfs-functions"'
+done
+
+functions="$root/etc/zfs/zfs-functions"
+replace "$functions" 'ZFS="/usr/sbin/zfs"' 'ZFS="${SNAP:?}/zfs"'
+replace "$functions" 'ZPOOL="/usr/sbin/zpool"' 'ZPOOL="${SNAP:?}/zpool"'

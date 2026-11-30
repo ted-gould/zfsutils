@@ -1,0 +1,47 @@
+#!/bin/bash
+# Run the OpenZFS init scripts from the zfsutils-linux package in the host
+# mount namespace, in boot order, as sysvinit would at boot. They read the
+# host's /etc/default/zfs and /etc/zfs/zpool.cache.
+#
+# Like the systemd units, a failure in one step doesn't stop the later ones
+# (mounting whatever pools did import is still useful), but the service
+# fails if any step failed.
+#
+# Except on the first run of a new revision: snapd starts the service during
+# `snap refresh` (and install, and revert) and rolls the operation back if it
+# fails, so then failures are logged but the service exits successfully. The
+# last revision that ran is kept in $SNAP_COMMON, which all revisions share.
+#
+# If checkbox-support isn't connected there is nothing it can do, so it says
+# so and exits successfully (a failure would also make snapd roll back
+# `snap install`). The connect-plug-checkbox-support hook starts it once the
+# interface is connected.
+
+last_revision_file="$SNAP_COMMON/host-mount-last-revision"
+new_revision=false
+if [ "$(cat "$last_revision_file" 2>/dev/null)" != "$SNAP_REVISION" ]; then
+  new_revision=true
+fi
+echo "$SNAP_REVISION" > "$last_revision_file"
+
+if ! snapctl is-connected checkbox-support; then
+  echo "host-mount: the checkbox-support interface is not connected, so ZFS" \
+    "pools will not be imported or mounted on the host. Connect it with:" >&2
+  echo "host-mount:   sudo snap connect $SNAP_INSTANCE_NAME:checkbox-support" >&2
+  exit 0
+fi
+
+status=0
+for script in zfs-import zfs-load-key zfs-mount zfs-share; do
+  if ! "$SNAP/bin/host-run" --boot "$script" start; then
+    echo "host-mount: $script start failed" >&2
+    status=1
+  fi
+done
+
+if [ "$status" -ne 0 ] && $new_revision; then
+  echo "host-mount: not failing on the first run of revision $SNAP_REVISION," \
+    "so that snapd doesn't roll back the refresh" >&2
+  exit 0
+fi
+exit $status
