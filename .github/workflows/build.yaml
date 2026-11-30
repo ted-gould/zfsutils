@@ -25,12 +25,15 @@ jobs:
           unsquashfs -l "${{ steps.build.outputs.snap }}" > contents.txt
           # The wrappers look in usr/sbin, usr/bin, sbin and bin; make sure each
           # tool is in one of them
-          for tool in zfs zpool mount.zfs; do
+          for tool in zfs zpool mount.zfs fsck.zfs; do
             grep -E "squashfs-root/(usr/)?s?bin/$tool\$" contents.txt
           done
           grep -E '/bin/host-run$' contents.txt
           grep -E '/host-mount$' contents.txt
           grep -E '/etc/init.d/zfs-(import|load-key|mount|share)$' contents.txt | wc -l | grep -qx 4
+          for dir in usr/sbin usr/bin sbin bin; do
+            unsquashfs -cat "${{ steps.build.outputs.snap }}" $dir/fsck.zfs 2>/dev/null
+          done | grep -qF '"${SNAP:?}/zpool" list'
           unsquashfs -cat "${{ steps.build.outputs.snap }}" etc/zfs/zfs-functions | grep -qxF 'ZFS="${SNAP:?}/zfs"'
 
       - name: Upload snap

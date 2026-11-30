@@ -1,6 +1,7 @@
 #!/bin/bash
-# Make the packaged OpenZFS init scripts runnable on the host from inside the
-# snap. They hardcode the paths of zfs-functions and the zfs/zpool binaries,
+# Make the packaged OpenZFS init scripts and fsck.zfs runnable on the host from
+# inside the snap. They hardcode the paths of zfs-functions and the zfs/zpool
+# binaries,
 # which don't exist on an Ubuntu Core host, so point those at $SNAP (expanded
 # when the scripts run). Nothing else is changed, so the logic stays as the
 # package maintainers wrote it.
@@ -35,3 +36,24 @@ done
 functions="$root/etc/zfs/zfs-functions"
 replace "$functions" 'ZFS="/usr/sbin/zfs"' 'ZFS="${SNAP:?}/zfs"'
 replace "$functions" 'ZPOOL="/usr/sbin/zpool"' 'ZPOOL="${SNAP:?}/zpool"'
+
+# fsck.zfs runs `/usr/sbin/zpool list -Ho health "$pool"`. Find it wherever the
+# package installs it (see the wrapper scripts) and point it at the snap's
+# zpool wrapper, checking that the path appears exactly once.
+fsck=""
+for dir in usr/sbin usr/bin sbin bin; do
+  if [ -f "$root/$dir/fsck.zfs" ]; then
+    fsck="$root/$dir/fsck.zfs"
+    break
+  fi
+done
+if [ -z "$fsck" ]; then
+  echo "patch-init-scripts: fsck.zfs not found under $root" >&2
+  exit 1
+fi
+count=$(grep -o '/usr/sbin/zpool' "$fsck" | wc -l)
+if [ "$count" -ne 1 ]; then
+  echo "patch-init-scripts: expected /usr/sbin/zpool once in $fsck, found $count" >&2
+  exit 1
+fi
+sed -i 's|/usr/sbin/zpool|"${SNAP:?}/zpool"|' "$fsck"
