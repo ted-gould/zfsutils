@@ -1,8 +1,6 @@
 name: Build snap
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -23,7 +21,3 @@ jobs:
           sudo apt-get install -y squashfs-tools
           unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -E 'sbin/(zfs|zpool|mount.zfs)$'
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zfsutils-snap
-          path: ${{ steps.build.outputs.snap }}
