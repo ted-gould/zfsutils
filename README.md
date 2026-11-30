@@ -26,12 +26,9 @@ units), which is fine for read-only commands such as `zfs list`. Set
 `ZFSUTILS_IN_SNAP=1` to run inside the snap as root too.
 
 At boot, the `host-mount` service imports the pools and mounts the datasets.
-If `checkbox-support` isn't connected it fails with an error saying so
-(`snap logs zfsutils.host-mount`); after connecting, run it with:
-
-```
-sudo snap restart zfsutils.host-mount
-```
+Until `checkbox-support` is connected it just logs that it can't
+(`snap logs zfsutils.host-mount`). Connecting the interface starts it
+straight away.
 
 It runs the init scripts that ship in the `zfsutils-linux` package
 (`zfs-import`, `zfs-load-key`, `zfs-mount` and `zfs-share`) on the host, so

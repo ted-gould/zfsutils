@@ -7,32 +7,16 @@
 # (mounting whatever pools did import is still useful), but the service
 # fails if any step failed.
 #
-# Exception: snapd starts this service during `snap install` and
-# `snap refresh`, and a failure there would roll the install or refresh
-# back. The install and post-refresh hooks leave a marker for that run, and
-# then errors are reported but the service exits successfully.
-
-first_run_marker="$SNAP_DATA/host-mount-first-run"
-first_run=false
-if [ -e "$first_run_marker" ]; then
-  first_run=true
-  rm -f "$first_run_marker"
-fi
-
-finish() {
-  if [ "$1" -ne 0 ] && $first_run; then
-    echo "host-mount: not failing during snap install/refresh; it will fail at boot until this is fixed" >&2
-    exit 0
-  fi
-  exit "$1"
-}
+# If checkbox-support isn't connected there is nothing it can do, so it says
+# so and exits successfully (a failure would also make snapd roll back
+# `snap install`). The connect-plug-checkbox-support hook starts it once the
+# interface is connected.
 
 if ! snapctl is-connected checkbox-support; then
-  echo "host-mount: error: the checkbox-support interface is not connected, so" \
-    "ZFS pools cannot be imported or mounted on the host. Connect it with:" >&2
+  echo "host-mount: the checkbox-support interface is not connected, so ZFS" \
+    "pools will not be imported or mounted on the host. Connect it with:" >&2
   echo "host-mount:   sudo snap connect $SNAP_INSTANCE_NAME:checkbox-support" >&2
-  echo "host-mount: then run: sudo snap restart $SNAP_INSTANCE_NAME.host-mount" >&2
-  finish 1
+  exit 0
 fi
 
 status=0
@@ -42,4 +26,4 @@ for script in zfs-import zfs-load-key zfs-mount zfs-share; do
     status=1
   fi
 done
-finish $status
+exit $status

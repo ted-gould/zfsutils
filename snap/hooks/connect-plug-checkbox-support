@@ -1,0 +1,9 @@
+#!/bin/sh
+# Now that host-mount can reach the host, run it to import and mount the
+# pools straight away rather than waiting for the next boot.
+#
+# snapctl waits for the service here, and a failing hook would undo the
+# connection, so report a failure rather than failing the hook.
+if ! snapctl start "$SNAP_INSTANCE_NAME.host-mount"; then
+  echo "host-mount failed; see: snap logs $SNAP_INSTANCE_NAME.host-mount" >&2
+fi

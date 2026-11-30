@@ -1,5 +1,0 @@
-#!/bin/sh
-# snapd starts enabled services right after this hook and fails the whole
-# install/refresh if one fails. Tell host-mount, so that it reports problems
-# without failing that first run (see snap/local/scripts/host-mount).
-touch "$SNAP_DATA/host-mount-first-run"

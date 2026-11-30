@@ -123,8 +123,8 @@ apps:
 
   # Runs the zfsutils-linux init scripts (zfs-import, zfs-load-key,
   # zfs-mount, zfs-share) on the host at boot, since Ubuntu Core doesn't run
-  # the package's own startup units. Fails with an error until
-  # checkbox-support is connected.
+  # the package's own startup units. Does nothing until checkbox-support is
+  # connected; the connect hook then starts it.
   host-mount:
     command: host-mount
     daemon: oneshot
