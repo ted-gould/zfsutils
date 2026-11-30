@@ -1,0 +1,13 @@
+#!/bin/bash
+# Import pools from the cache and mount all ZFS datasets in the host mount
+# namespace, the way zfs-import-cache.service and zfs-mount.service do on a
+# classic Ubuntu system.
+
+HOST_RUN="$SNAP/bin/host-run"
+
+if [ -f /etc/zfs/zpool.cache ]; then
+  "$HOST_RUN" zpool import -c /etc/zfs/zpool.cache -aN ||
+    echo "host-mount: zpool import failed; mounting whatever is imported" >&2
+fi
+
+exec "$HOST_RUN" zfs mount -a

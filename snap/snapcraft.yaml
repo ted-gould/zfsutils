@@ -41,6 +41,11 @@ parts:
   helpers:
     plugin: dump
     source: snap/local/scripts
+  host-run:
+    plugin: go
+    source: host-run
+    build-snaps:
+      - go/1.24/stable
 
 
 plugs:
@@ -105,3 +110,22 @@ apps:
       - log-observe
       - home
       - system-observe
+
+  # Runs a zfs/zpool command in the host mount namespace through a transient
+  # systemd unit. Needs the checkbox-support interface connected manually:
+  #   snap connect zfsutils:checkbox-support
+  host-run:
+    command: bin/host-run
+    plugs:
+      - checkbox-support
+
+  # Runs at boot to import pools from the cache and mount all datasets on the
+  # host, replacing zfs-import-cache.service and zfs-mount.service, which do
+  # not exist on Ubuntu Core. Disabled until checkbox-support is connected:
+  #   snap start --enable zfsutils.host-mount
+  host-mount:
+    command: host-mount
+    daemon: oneshot
+    install-mode: disable
+    plugs:
+      - checkbox-support
