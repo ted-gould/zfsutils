@@ -33,21 +33,36 @@ const (
 	jobRemovedSig = managerIface + ".JobRemoved"
 )
 
-// Only these snap commands may be run on the host. They are the wrapper
-// scripts shipped at the root of the snap.
-var allowedCommands = map[string]bool{
-	"zfs":       true,
-	"zpool":     true,
-	"mount.zfs": true,
+// Only these snap commands may be run on the host, mapped to their path
+// relative to $SNAP. zfs, zpool and mount.zfs are the wrapper scripts at the
+// root of the snap; the zfs-* commands are the OpenZFS init scripts from the
+// zfsutils-linux package, patched at build time to find zfs-functions and the
+// tools under $SNAP (see snap/local/patch-init-scripts).
+var allowedCommands = map[string]string{
+	"zfs":          "zfs",
+	"zpool":        "zpool",
+	"mount.zfs":    "mount.zfs",
+	"zfs-import":   "etc/init.d/zfs-import",
+	"zfs-load-key": "etc/init.d/zfs-load-key",
+	"zfs-mount":    "etc/init.d/zfs-mount",
+	"zfs-share":    "etc/init.d/zfs-share",
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `usage: host-run [--no-pipe] <zfs|zpool|mount.zfs> [args...]
+	fmt.Fprintf(os.Stderr, `usage: host-run [--no-pipe] [--boot] <command> [args...]
 
 Runs the command in the host mount namespace via a transient systemd unit.
 
+Commands:
+  zfs, zpool, mount.zfs
+  zfs-import, zfs-load-key, zfs-mount, zfs-share   (init scripts: start|stop)
+
+Options:
   --no-pipe   send the command's output to the journal instead of to this
               process's stdout/stderr
+  --boot      tell the init scripts they are running from init at boot, as
+              sysvinit would (sets init=/sbin/init), so they honour zfs=off
+              on the kernel command line
 `)
 	os.Exit(2)
 }
@@ -72,16 +87,23 @@ func prop(name string, value interface{}) unitProperty {
 
 func main() {
 	args := os.Args[1:]
-	pipe := true
-	if len(args) > 0 && args[0] == "--no-pipe" {
-		pipe = false
+	pipe, boot := true, false
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		switch args[0] {
+		case "--no-pipe":
+			pipe = false
+		case "--boot":
+			boot = true
+		default:
+			usage()
+		}
 		args = args[1:]
 	}
-	if len(args) == 0 || !allowedCommands[args[0]] {
+	if len(args) == 0 || allowedCommands[args[0]] == "" {
 		usage()
 	}
 
-	code, err := run(args, pipe)
+	code, err := run(args, pipe, boot)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "host-run: %v\n", err)
 		if code == 0 {
@@ -91,14 +113,14 @@ func main() {
 	os.Exit(code)
 }
 
-func run(args []string, pipe bool) (int, error) {
+func run(args []string, pipe, boot bool) (int, error) {
 	snapDir := os.Getenv("SNAP")
 	if snapDir == "" {
 		return 1, errors.New("SNAP is not set; host-run must run inside the zfsutils snap")
 	}
 	// $SNAP is /snap/<name>/<revision>, which is the same path on the host,
-	// so the host can execute the snap's wrapper script directly.
-	wrapper := filepath.Join(snapDir, args[0])
+	// so the host can execute the snap's scripts directly.
+	wrapper := filepath.Join(snapDir, allowedCommands[args[0]])
 
 	unitName, err := newUnitName()
 	if err != nil {
@@ -127,6 +149,9 @@ func run(args []string, pipe bool) (int, error) {
 		"SNAP_ARCH=" + os.Getenv("SNAP_ARCH"),
 		"SNAP_NAME=" + os.Getenv("SNAP_NAME"),
 		"SNAP_REVISION=" + os.Getenv("SNAP_REVISION"),
+	}
+	if boot {
+		env = append(env, "init=/sbin/init")
 	}
 
 	props := []unitProperty{

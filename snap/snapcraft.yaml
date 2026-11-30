@@ -38,6 +38,8 @@ parts:
       # Make directories for ZFS cache and configuration
       mkdir -p $CRAFT_PART_INSTALL/etc/zfs
       mkdir -p $CRAFT_PART_INSTALL/var/lib/zfs
+      # Let the packaged init scripts run on the host via host-run
+      $CRAFT_PROJECT_DIR/snap/local/patch-init-scripts $CRAFT_PART_INSTALL
   helpers:
     plugin: dump
     source: snap/local/scripts
@@ -119,9 +121,10 @@ apps:
     plugs:
       - checkbox-support
 
-  # Runs at boot to import pools from the cache and mount all datasets on the
-  # host, replacing zfs-import-cache.service and zfs-mount.service, which do
-  # not exist on Ubuntu Core. Disabled until checkbox-support is connected:
+  # Runs the zfsutils-linux init scripts (zfs-import, zfs-load-key,
+  # zfs-mount, zfs-share) on the host at boot, since Ubuntu Core doesn't run
+  # the package's own startup units. Disabled until checkbox-support is
+  # connected:
   #   snap start --enable zfsutils.host-mount
   host-mount:
     command: host-mount

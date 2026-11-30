@@ -1,13 +1,17 @@
 #!/bin/bash
-# Import pools from the cache and mount all ZFS datasets in the host mount
-# namespace, the way zfs-import-cache.service and zfs-mount.service do on a
-# classic Ubuntu system.
+# Run the OpenZFS init scripts from the zfsutils-linux package in the host
+# mount namespace, in boot order, as sysvinit would at boot. They read the
+# host's /etc/default/zfs and /etc/zfs/zpool.cache.
+#
+# Like the systemd units, a failure in one step doesn't stop the later ones
+# (mounting whatever pools did import is still useful), but the service
+# fails if any step failed.
 
-HOST_RUN="$SNAP/bin/host-run"
-
-if [ -f /etc/zfs/zpool.cache ]; then
-  "$HOST_RUN" zpool import -c /etc/zfs/zpool.cache -aN ||
-    echo "host-mount: zpool import failed; mounting whatever is imported" >&2
-fi
-
-exec "$HOST_RUN" zfs mount -a
+status=0
+for script in zfs-import zfs-load-key zfs-mount zfs-share; do
+  if ! "$SNAP/bin/host-run" --boot "$script" start; then
+    echo "host-mount: $script start failed" >&2
+    status=1
+  fi
+done
+exit $status

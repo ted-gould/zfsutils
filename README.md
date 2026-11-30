@@ -18,12 +18,22 @@ and is never connected automatically, so connect it by hand:
 sudo snap connect zfsutils:checkbox-support
 ```
 
-To import pools from `/etc/zfs/zpool.cache` and mount all datasets at boot
-(what `zfs-import-cache.service` and `zfs-mount.service` do on classic
-Ubuntu), enable the `host-mount` service:
+To have the pools imported and datasets mounted at boot, enable the
+`host-mount` service:
 
 ```
 sudo snap start --enable zfsutils.host-mount
+```
+
+It runs the init scripts that ship in the `zfsutils-linux` package
+(`zfs-import`, `zfs-load-key`, `zfs-mount` and `zfs-share`) on the host, so
+the OpenZFS maintainers' logic and the settings in `/etc/default/zfs` apply.
+The only change made to them at build time is pointing their hardcoded paths
+to `zfs-functions` and the `zfs`/`zpool` binaries at the snap
+(`snap/local/patch-init-scripts`). You can also run them by hand:
+
+```
+sudo zfsutils.host-run zfs-mount start
 ```
 
 If a command fails, its output is in the journal under the unit name printed
