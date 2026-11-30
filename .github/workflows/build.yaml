@@ -1,11 +1,14 @@
 name: Build snap
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
+    # amd64 runner, so the snap is built for amd64
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -26,3 +29,9 @@ jobs:
           grep -E '/etc/init.d/zfs-(import|load-key|mount|share)$' contents.txt | wc -l | grep -qx 4
           unsquashfs -cat "${{ steps.build.outputs.snap }}" etc/zfs/zfs-functions | grep -qxF 'ZFS="${SNAP:?}/zfs"'
 
+      - name: Upload snap
+        uses: actions/upload-artifact@v4
+        with:
+          name: zfsutils-amd64-snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
