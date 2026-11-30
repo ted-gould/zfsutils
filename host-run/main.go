@@ -4,8 +4,8 @@
 // `zfs mount` from inside the snap are not visible to the rest of the system.
 // host-run asks systemd (which runs unconfined, in the host namespace) to
 // start a transient oneshot service that runs the command, waits for it to
-// finish, and exits with the command's exit status. The snap's zfs, zpool and
-// mount.zfs apps all go through it, so they behave as if run on the host.
+// finish, and exits with the command's exit status. The snap's zfs, zpool,
+// mount.zfs and fsck.zfs apps all go through it, so they behave as if run on the host.
 //
 // It only uses the D-Bus calls the checkbox-support interface allows:
 // StartTransientUnit and KillUnit on org.freedesktop.systemd1.Manager, plus
@@ -42,14 +42,15 @@ const (
 )
 
 // Only these snap commands may be run on the host, mapped to their path
-// relative to $SNAP. zfs, zpool and mount.zfs are the wrapper scripts at the
-// root of the snap; the zfs-* commands are the OpenZFS init scripts from the
+// relative to $SNAP. zfs, zpool, mount.zfs and fsck.zfs are the wrapper
+// scripts at the root of the snap; the zfs-* commands are the OpenZFS init scripts from the
 // zfsutils-linux package, patched at build time to find zfs-functions and the
 // tools under $SNAP (see snap/local/patch-init-scripts).
 var allowedCommands = map[string]string{
 	"zfs":          "zfs",
 	"zpool":        "zpool",
 	"mount.zfs":    "mount.zfs",
+	"fsck.zfs":     "fsck.zfs",
 	"zfs-import":   "etc/init.d/zfs-import",
 	"zfs-load-key": "etc/init.d/zfs-load-key",
 	"zfs-mount":    "etc/init.d/zfs-mount",
@@ -65,7 +66,7 @@ func usage() {
 Runs the command in the host mount namespace via a transient systemd unit.
 
 Commands:
-  zfs, zpool, mount.zfs
+  zfs, zpool, mount.zfs, fsck.zfs
   zfs-import, zfs-load-key, zfs-mount, zfs-share   (init scripts: start|stop)
 
 Options:

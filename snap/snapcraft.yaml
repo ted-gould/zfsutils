@@ -6,7 +6,7 @@ description: |
   Includes commands for importing, mounting, and managing ZFS pools and filesystems.
   Built from the Ubuntu zfsutils package in Ubuntu 26.04.
   .
-  The zfs, zpool and mount.zfs commands run on the host through a transient
+  The zfs, zpool, mount.zfs and fsck.zfs commands run on the host through a transient
   systemd unit, so filesystems are mounted where the rest of the system can
   see them, not in the snap's own mount namespace. This needs the
   checkbox-support interface connected:
@@ -70,7 +70,7 @@ plugs:
     allow-sandbox: false
 
 apps:
-  # zpool, zfs and mount.zfs run on the host (through bin/host-run and a
+  # zpool, zfs, mount.zfs and fsck.zfs run on the host (through bin/host-run and a
   # transient systemd unit) so that mounts land in the host mount namespace,
   # not the snap's. That needs checkbox-support, which must be connected by
   # hand: snap connect zfsutils:checkbox-support
@@ -109,6 +109,21 @@ apps:
   mount-zfs:
     command: bin/host-run --fallback mount.zfs
     aliases: [mount.zfs]
+    plugs:
+      - hardware-observe
+      - mount-observe
+      - system-files
+      - block-devices
+      - kernel-module-control
+      - hardware-random-observe
+      - log-observe
+      - home
+      - system-observe
+      - checkbox-support
+
+  fsck-zfs:
+    command: bin/host-run --fallback fsck.zfs
+    aliases: [fsck.zfs]
     plugs:
       - hardware-observe
       - mount-observe

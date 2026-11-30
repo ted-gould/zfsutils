@@ -4,7 +4,7 @@ A Snap of the Ubuntu 26.04 zfsutils package for Ubuntu Core 26
 
 Commands run from a strictly confined snap mount filesystems in the snap's own
 mount namespace, so the rest of the system doesn't see them. To avoid this,
-`zfs`, `zpool` and `mount.zfs` ask systemd to run the real command in a
+`zfs`, `zpool`, `mount.zfs` and `fsck.zfs` ask systemd to run the real command in a
 transient unit, which runs in the host namespace. Output, prompts, pipes and
 exit codes work as normal:
 
@@ -35,7 +35,8 @@ It runs the init scripts that ship in the `zfsutils-linux` package
 the OpenZFS maintainers' logic and the settings in `/etc/default/zfs` apply.
 The only change made to them at build time is pointing their hardcoded paths
 to `zfs-functions` and the `zfs`/`zpool` binaries at the snap
-(`snap/local/patch-init-scripts`).
+(`snap/local/patch-init-scripts`). The package's `fsck.zfs`, which reports
+pool health in fsck's exit codes, gets the same change for its `zpool` path.
 
 Each command runs in a unit named `zfsutils-host-run-*.service`, so its
 output is also in the journal (`journalctl -u 'zfsutils-host-run-*'`).
