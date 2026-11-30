@@ -3,20 +3,27 @@ A Snap of the Ubuntu 26.04 zfsutils package for Ubuntu Core 26
 ## Mounting on the host (prototype)
 
 Commands run from a strictly confined snap mount filesystems in the snap's own
-mount namespace, so the rest of the system doesn't see them. To work around
-this, `zfsutils.host-run` asks systemd to run the command in a transient unit,
-which runs in the host namespace:
+mount namespace, so the rest of the system doesn't see them. To avoid this,
+`zfs`, `zpool` and `mount.zfs` ask systemd to run the real command in a
+transient unit, which runs in the host namespace. Output, prompts, pipes and
+exit codes work as normal:
 
 ```
-sudo zfsutils.host-run zfs mount -a
+sudo zfs mount -a
 ```
 
-It uses the `checkbox-support` interface. That interface is super-privileged
-and is never connected automatically, so connect it by hand:
+This uses the `checkbox-support` interface. That interface is
+super-privileged and is never connected automatically, so connect it by hand:
 
 ```
 sudo snap connect zfsutils:checkbox-support
 ```
+
+Until it's connected, the commands print a warning and run inside the snap,
+where mounts aren't visible to the rest of the system. Commands run as a
+non-root user always run inside the snap (systemd only lets root start
+units), which is fine for read-only commands such as `zfs list`. Set
+`ZFSUTILS_IN_SNAP=1` to run inside the snap as root too.
 
 To have the pools imported and datasets mounted at boot, enable the
 `host-mount` service:
@@ -30,11 +37,7 @@ It runs the init scripts that ship in the `zfsutils-linux` package
 the OpenZFS maintainers' logic and the settings in `/etc/default/zfs` apply.
 The only change made to them at build time is pointing their hardcoded paths
 to `zfs-functions` and the `zfs`/`zpool` binaries at the snap
-(`snap/local/patch-init-scripts`). You can also run them by hand:
+(`snap/local/patch-init-scripts`).
 
-```
-sudo zfsutils.host-run zfs-mount start
-```
-
-If a command fails, its output is in the journal under the unit name printed
-in the error (`journalctl -u zfsutils-host-run-*.service`).
+Each command runs in a unit named `zfsutils-host-run-*.service`, so its
+output is also in the journal (`journalctl -u 'zfsutils-host-run-*'`).

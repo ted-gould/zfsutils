@@ -6,11 +6,11 @@ description: |
   Includes commands for importing, mounting, and managing ZFS pools and filesystems.
   Built from the Ubuntu zfsutils package in Ubuntu 26.04.
   .
-  This package provides the standard tools, which work well, except for when
-  mounting filesystems. When mounting filesystems they will get mounted in the
-  zfsutils namespace if you use the confined version of the tools. Luckily you
-  can use them in an "unconfined" manner. If you add `/snap/zfsutils/current` to
-  the path of your root user. You can then call the tools unconfined.
+  The zfs, zpool and mount.zfs commands run on the host through a transient
+  systemd unit, so filesystems are mounted where the rest of the system can
+  see them, not in the snap's own mount namespace. This needs the
+  checkbox-support interface connected:
+    snap connect zfsutils:checkbox-support
 
 base: core26
 confinement: strict
@@ -70,8 +70,13 @@ plugs:
     allow-sandbox: false
 
 apps:
+  # zpool, zfs and mount.zfs run on the host (through bin/host-run and a
+  # transient systemd unit) so that mounts land in the host mount namespace,
+  # not the snap's. That needs checkbox-support, which must be connected by
+  # hand: snap connect zfsutils:checkbox-support
+  # Until it is, or when run as a non-root user, they run inside the snap.
   zpool:
-    command: zpool
+    command: bin/host-run --fallback zpool
     aliases: [zpool]
     plugs:
       - hardware-observe
@@ -83,9 +88,10 @@ apps:
       - log-observe
       - home
       - system-observe
+      - checkbox-support
   
   zfs:
-    command: zfs
+    command: bin/host-run --fallback zfs
     completer: usr/share/bash-completion/completions/zfs
     aliases: [zfs]
     plugs:
@@ -98,9 +104,10 @@ apps:
       - log-observe
       - home
       - system-observe
+      - checkbox-support
       
   mount-zfs:
-    command: mount.zfs
+    command: bin/host-run --fallback mount.zfs
     aliases: [mount.zfs]
     plugs:
       - hardware-observe
@@ -112,13 +119,6 @@ apps:
       - log-observe
       - home
       - system-observe
-
-  # Runs a zfs/zpool command in the host mount namespace through a transient
-  # systemd unit. Needs the checkbox-support interface connected manually:
-  #   snap connect zfsutils:checkbox-support
-  host-run:
-    command: bin/host-run
-    plugs:
       - checkbox-support
 
   # Runs the zfsutils-linux init scripts (zfs-import, zfs-load-key,

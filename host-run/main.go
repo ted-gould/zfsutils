@@ -3,13 +3,20 @@
 // A strictly confined snap runs in its own mount namespace, so mounts made by
 // `zfs mount` from inside the snap are not visible to the rest of the system.
 // host-run asks systemd (which runs unconfined, in the host namespace) to
-// start a transient oneshot service that runs the command, then waits for it
-// to finish.
+// start a transient oneshot service that runs the command, waits for it to
+// finish, and exits with the command's exit status. The snap's zfs, zpool and
+// mount.zfs apps all go through it, so they behave as if run on the host.
 //
 // It only uses the D-Bus calls the checkbox-support interface allows:
 // StartTransientUnit and KillUnit on org.freedesktop.systemd1.Manager, plus
 // the JobRemoved signal. It does not call Subscribe or read unit properties,
-// which is why it does not use systemd-run.
+// which is why it does not use systemd-run. The exit status is passed back
+// through a file in /run/snap.<snap>/, which is the same directory inside the
+// snap and on the host.
+//
+// systemd only lets root start units, so for other users (and when
+// ZFSUTILS_IN_SNAP=1 is set) the command runs directly inside the snap.
+// Read-only commands such as `zfs list` work fine that way.
 package main
 
 import (
@@ -20,6 +27,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -48,8 +56,11 @@ var allowedCommands = map[string]string{
 	"zfs-share":    "etc/init.d/zfs-share",
 }
 
+// Environment variables passed through from the caller to the command.
+var passEnvPrefixes = []string{"TERM=", "LANG=", "LC_", "TZ=", "COLUMNS=", "ZFS_", "ZPOOL_", "ZDB_"}
+
 func usage() {
-	fmt.Fprintf(os.Stderr, `usage: host-run [--no-pipe] [--boot] <command> [args...]
+	fmt.Fprintf(os.Stderr, `usage: host-run [--fallback] [--boot] <command> [args...]
 
 Runs the command in the host mount namespace via a transient systemd unit.
 
@@ -58,8 +69,8 @@ Commands:
   zfs-import, zfs-load-key, zfs-mount, zfs-share   (init scripts: start|stop)
 
 Options:
-  --no-pipe   send the command's output to the journal instead of to this
-              process's stdout/stderr
+  --fallback  if systemd can't be reached (e.g. checkbox-support is not
+              connected), warn and run the command inside the snap instead
   --boot      tell the init scripts they are running from init at boot, as
               sysvinit would (sets init=/sbin/init), so they honour zfs=off
               on the kernel command line
@@ -85,13 +96,20 @@ func prop(name string, value interface{}) unitProperty {
 	return unitProperty{Name: name, Value: dbus.MakeVariant(value)}
 }
 
+// errNoHost means systemd could not be asked to run the command, as opposed
+// to the command itself failing.
+type errNoHost struct{ err error }
+
+func (e errNoHost) Error() string { return e.err.Error() }
+func (e errNoHost) Unwrap() error { return e.err }
+
 func main() {
 	args := os.Args[1:]
-	pipe, boot := true, false
+	fallback, boot := false, false
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch args[0] {
-		case "--no-pipe":
-			pipe = false
+		case "--fallback":
+			fallback = true
 		case "--boot":
 			boot = true
 		default:
@@ -103,8 +121,29 @@ func main() {
 		usage()
 	}
 
-	code, err := run(args, pipe, boot)
+	snapDir := os.Getenv("SNAP")
+	if snapDir == "" {
+		fmt.Fprintln(os.Stderr, "host-run: SNAP is not set; host-run must run inside the zfsutils snap")
+		os.Exit(1)
+	}
+	// $SNAP is /snap/<name>/<revision>, which is the same path on the host,
+	// so the host can execute the snap's scripts directly.
+	command := filepath.Join(snapDir, allowedCommands[args[0]])
+
+	if os.Geteuid() != 0 || os.Getenv("ZFSUTILS_IN_SNAP") == "1" {
+		runInSnap(command, args[1:])
+	}
+
+	code, err := runOnHost(command, args[1:], boot)
 	if err != nil {
+		var noHost errNoHost
+		if fallback && errors.As(err, &noHost) {
+			fmt.Fprintf(os.Stderr, "host-run: warning: %v\n"+
+				"host-run: running inside the snap instead; mounts will not be visible to the rest of the system.\n"+
+				"host-run: to fix this run: snap connect %s:checkbox-support\n",
+				err, os.Getenv("SNAP_INSTANCE_NAME"))
+			runInSnap(command, args[1:])
+		}
 		fmt.Fprintf(os.Stderr, "host-run: %v\n", err)
 		if code == 0 {
 			code = 1
@@ -113,23 +152,31 @@ func main() {
 	os.Exit(code)
 }
 
-func run(args []string, pipe, boot bool) (int, error) {
-	snapDir := os.Getenv("SNAP")
-	if snapDir == "" {
-		return 1, errors.New("SNAP is not set; host-run must run inside the zfsutils snap")
-	}
-	// $SNAP is /snap/<name>/<revision>, which is the same path on the host,
-	// so the host can execute the snap's scripts directly.
-	wrapper := filepath.Join(snapDir, allowedCommands[args[0]])
+// runInSnap replaces this process with the command, inside the snap.
+func runInSnap(command string, args []string) {
+	err := syscall.Exec(command, append([]string{command}, args...), os.Environ())
+	fmt.Fprintf(os.Stderr, "host-run: running %s: %v\n", command, err)
+	os.Exit(1)
+}
 
+func runOnHost(command string, args []string, boot bool) (int, error) {
 	unitName, err := newUnitName()
 	if err != nil {
 		return 1, err
 	}
 
+	// The command's exit status is written here by the unit. /run/snap.<snap>
+	// is writable from the snap by default and is the same path on the host.
+	statusDir := filepath.Join("/run", "snap."+os.Getenv("SNAP_INSTANCE_NAME"), "host-run")
+	if err := os.MkdirAll(statusDir, 0o700); err != nil {
+		return 1, err
+	}
+	statusFile := filepath.Join(statusDir, strings.TrimSuffix(unitName, ".service")+".status")
+	defer os.Remove(statusFile)
+
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
-		return 1, fmt.Errorf("connecting to the system bus: %w", err)
+		return 1, errNoHost{fmt.Errorf("connecting to the system bus: %w", err)}
 	}
 	defer conn.Close()
 
@@ -139,40 +186,52 @@ func run(args []string, pipe, boot bool) (int, error) {
 		dbus.WithMatchInterface(managerIface),
 		dbus.WithMatchMember("JobRemoved"),
 	); err != nil {
-		return 1, fmt.Errorf("adding JobRemoved match: %w", err)
+		return 1, errNoHost{fmt.Errorf("adding JobRemoved match: %w", err)}
 	}
 	signals := make(chan *dbus.Signal, 16)
 	conn.Signal(signals)
 
 	env := []string{
-		"SNAP=" + snapDir,
+		"SNAP=" + os.Getenv("SNAP"),
 		"SNAP_ARCH=" + os.Getenv("SNAP_ARCH"),
 		"SNAP_NAME=" + os.Getenv("SNAP_NAME"),
+		"SNAP_INSTANCE_NAME=" + os.Getenv("SNAP_INSTANCE_NAME"),
 		"SNAP_REVISION=" + os.Getenv("SNAP_REVISION"),
+		"HOST_RUN_STATUS=" + statusFile,
+	}
+	for _, kv := range os.Environ() {
+		for _, prefix := range passEnvPrefixes {
+			if strings.HasPrefix(kv, prefix) {
+				env = append(env, kv)
+				break
+			}
+		}
 	}
 	if boot {
 		env = append(env, "init=/sbin/init")
 	}
 
+	// Run the command through sh so its exit status can be recorded; the
+	// unit still fails if the command does, so it shows up in the journal.
+	const shim = `"$@"; rc=$?; echo "$rc" > "$HOST_RUN_STATUS"; exit "$rc"`
+	argv := append([]string{"/bin/sh", "-c", shim, "sh", command}, args...)
+
 	props := []unitProperty{
-		prop("Description", "zfsutils host command: "+strings.Join(args, " ")),
+		prop("Description", "zfsutils on host: "+strings.Join(append([]string{filepath.Base(command)}, args...), " ")),
 		prop("Type", "oneshot"),
 		prop("Environment", env),
-		prop("ExecStart", []execCommand{{
-			Path: wrapper,
-			Argv: append([]string{wrapper}, args[1:]...),
-		}}),
+		prop("ExecStart", []execCommand{{Path: "/bin/sh", Argv: argv}}),
 		// Clean up the unit afterwards even if it failed.
 		prop("CollectMode", "inactive-or-failed"),
+		// Hand our stdio to the unit so output, prompts (e.g. zfs load-key)
+		// and pipes work as if the command ran here.
+		prop("StandardInputFileDescriptor", dbus.UnixFD(0)),
+		prop("StandardOutputFileDescriptor", dbus.UnixFD(1)),
+		prop("StandardErrorFileDescriptor", dbus.UnixFD(2)),
 	}
-	if pipe {
-		// Hand our stdio to the unit so output shows up here, like
-		// `systemd-run --pipe`.
-		props = append(props,
-			prop("StandardInputFileDescriptor", dbus.UnixFD(0)),
-			prop("StandardOutputFileDescriptor", dbus.UnixFD(1)),
-			prop("StandardErrorFileDescriptor", dbus.UnixFD(2)),
-		)
+	if cwd, err := os.Getwd(); err == nil {
+		// "-": don't fail if the directory doesn't exist on the host.
+		props = append(props, prop("WorkingDirectory", "-"+cwd))
 	}
 
 	manager := conn.Object(systemdDest, systemdPath)
@@ -183,7 +242,7 @@ func run(args []string, pipe, boot bool) (int, error) {
 			Props []unitProperty
 		}{})
 	if call.Err != nil {
-		return 1, fmt.Errorf("StartTransientUnit %s: %w", unitName, call.Err)
+		return 1, errNoHost{fmt.Errorf("asking systemd to start %s: %w", unitName, call.Err)}
 	}
 	if err := call.Store(&jobPath); err != nil {
 		return 1, fmt.Errorf("reading job path: %w", err)
@@ -191,12 +250,14 @@ func run(args []string, pipe, boot bool) (int, error) {
 
 	// Pass Ctrl-C / stop on to the unit.
 	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	var lastSignal syscall.Signal
 
 	for {
 		select {
 		case sig := <-interrupts:
-			manager.Call(managerIface+".KillUnit", 0, unitName, "all", int32(sig.(syscall.Signal)))
+			lastSignal = sig.(syscall.Signal)
+			manager.Call(managerIface+".KillUnit", 0, unitName, "all", int32(lastSignal))
 		case s, ok := <-signals:
 			if !ok {
 				return 1, errors.New("lost connection to the system bus")
@@ -209,14 +270,27 @@ func run(args []string, pipe, boot bool) (int, error) {
 				continue
 			}
 			result, _ := s.Body[3].(string)
-			// For a oneshot service the start job finishes when the command
-			// exits, and is "done" only if it exited successfully.
-			if result == "done" {
-				return 0, nil
-			}
-			return 1, fmt.Errorf("%s %s (see: journalctl -u %s)", unitName, result, unitName)
+			return exitStatus(statusFile, result, lastSignal, unitName)
 		}
 	}
+}
+
+// exitStatus works out the exit code once the unit's start job has finished.
+// For a oneshot service that is when the command has exited.
+func exitStatus(statusFile, result string, lastSignal syscall.Signal, unitName string) (int, error) {
+	if data, err := os.ReadFile(statusFile); err == nil {
+		if code, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			return code, nil
+		}
+	}
+	// No status recorded: the command was killed, or never started.
+	if lastSignal != 0 {
+		return 128 + int(lastSignal), nil
+	}
+	if result == "done" {
+		return 0, nil
+	}
+	return 1, fmt.Errorf("%s %s (see: journalctl -u %s)", unitName, result, unitName)
 }
 
 func newUnitName() (string, error) {
