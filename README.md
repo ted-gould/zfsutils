@@ -25,11 +25,12 @@ non-root user always run inside the snap (systemd only lets root start
 units), which is fine for read-only commands such as `zfs list`. Set
 `ZFSUTILS_IN_SNAP=1` to run inside the snap as root too.
 
-To have the pools imported and datasets mounted at boot, enable the
-`host-mount` service:
+At boot, the `host-mount` service imports the pools and mounts the datasets.
+If `checkbox-support` isn't connected it fails with an error saying so
+(`snap logs zfsutils.host-mount`); after connecting, run it with:
 
 ```
-sudo snap start --enable zfsutils.host-mount
+sudo snap restart zfsutils.host-mount
 ```
 
 It runs the init scripts that ship in the `zfsutils-linux` package
